@@ -3,8 +3,9 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>PDF操作ツール - 結合・分割</title>
+    <title>PDF操作ツール - 結合・分割・回転</title>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
     <style>
         * {
             margin: 0;
@@ -20,7 +21,7 @@
         }
 
         .container {
-            max-width: 1200px;
+            max-width: 1400px;
             margin: 0 auto;
         }
 
@@ -34,15 +35,9 @@
 
         .main-content {
             display: grid;
-            grid-template-columns: 1fr 1fr;
+            grid-template-columns: repeat(auto-fit, minmax(350px, 1fr));
             gap: 20px;
             margin-bottom: 20px;
-        }
-
-        @media (max-width: 768px) {
-            .main-content {
-                grid-template-columns: 1fr;
-            }
         }
 
         .card {
@@ -50,6 +45,10 @@
             border-radius: 15px;
             padding: 30px;
             box-shadow: 0 10px 30px rgba(0,0,0,0.3);
+        }
+
+        .card.full-width {
+            grid-column: 1 / -1;
         }
 
         .card h2 {
@@ -60,24 +59,31 @@
             padding-bottom: 10px;
         }
 
-        .file-input-wrapper {
-            position: relative;
+        .drop-zone {
+            border: 3px dashed #667eea;
+            border-radius: 10px;
+            padding: 30px;
+            text-align: center;
+            background: #f8f9fa;
+            cursor: pointer;
+            transition: all 0.3s;
             margin-bottom: 20px;
         }
 
-        .file-input-label {
-            display: block;
-            padding: 15px;
-            background: #667eea;
-            color: white;
-            text-align: center;
-            border-radius: 8px;
-            cursor: pointer;
-            transition: background 0.3s;
+        .drop-zone:hover, .drop-zone.drag-over {
+            background: #e7f1ff;
+            border-color: #764ba2;
         }
 
-        .file-input-label:hover {
-            background: #764ba2;
+        .drop-zone-text {
+            color: #667eea;
+            font-size: 1.1rem;
+            margin-bottom: 10px;
+        }
+
+        .drop-zone-hint {
+            color: #999;
+            font-size: 0.9rem;
         }
 
         input[type="file"] {
@@ -90,31 +96,63 @@
             background: #f8f9fa;
             border-radius: 8px;
             min-height: 50px;
+            max-height: 300px;
+            overflow-y: auto;
         }
 
         .file-item {
-            padding: 8px;
-            margin: 5px 0;
+            padding: 12px;
+            margin: 8px 0;
             background: white;
-            border-radius: 5px;
+            border-radius: 8px;
             border-left: 4px solid #667eea;
             display: flex;
             justify-content: space-between;
             align-items: center;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+
+        .file-info {
+            flex: 1;
+        }
+
+        .file-name {
+            font-weight: 600;
+            color: #333;
+        }
+
+        .file-size {
+            font-size: 0.85rem;
+            color: #666;
+            margin-top: 4px;
+        }
+
+        .file-actions {
+            display: flex;
+            gap: 8px;
         }
 
         .file-item button {
             background: #dc3545;
             color: white;
             border: none;
-            padding: 5px 10px;
+            padding: 6px 12px;
             border-radius: 5px;
             cursor: pointer;
-            font-size: 0.8rem;
+            font-size: 0.85rem;
+            transition: background 0.3s;
         }
 
         .file-item button:hover {
             background: #c82333;
+        }
+
+        .file-item button.move-btn {
+            background: #6c757d;
+        }
+
+        .file-item button.move-btn:hover {
+            background: #5a6268;
         }
 
         .input-group {
@@ -128,7 +166,7 @@
             font-weight: 600;
         }
 
-        .input-group input {
+        .input-group input, .input-group select {
             width: 100%;
             padding: 10px;
             border: 2px solid #e0e0e0;
@@ -136,7 +174,7 @@
             font-size: 1rem;
         }
 
-        .input-group input:focus {
+        .input-group input:focus, .input-group select:focus {
             outline: none;
             border-color: #667eea;
         }
@@ -155,13 +193,14 @@
             margin-top: 10px;
         }
 
-        button.action-btn:hover {
+        button.action-btn:hover:not(:disabled) {
             background: #218838;
         }
 
         button.action-btn:disabled {
             background: #6c757d;
             cursor: not-allowed;
+            opacity: 0.6;
         }
 
         .info-text {
@@ -169,6 +208,7 @@
             font-size: 0.9rem;
             margin-top: 10px;
             font-style: italic;
+            text-align: center;
         }
 
         .status-message {
@@ -194,89 +234,293 @@
             display: block;
         }
 
-        .page-range-help {
+        .help-text {
             font-size: 0.85rem;
             color: #666;
             margin-top: 5px;
+        }
+
+        .preview-container {
+            margin-top: 15px;
+            display: none;
+        }
+
+        .preview-container.show {
+            display: block;
+        }
+
+        .preview-canvas {
+            max-width: 100%;
+            border: 2px solid #e0e0e0;
+            border-radius: 8px;
+            margin-top: 10px;
+        }
+
+        .button-group {
+            display: flex;
+            gap: 10px;
+            margin-top: 10px;
+        }
+
+        .button-group button {
+            flex: 1;
+        }
+
+        .secondary-btn {
+            background: #667eea !important;
+        }
+
+        .secondary-btn:hover:not(:disabled) {
+            background: #764ba2 !important;
+        }
+
+        .progress-bar {
+            width: 100%;
+            height: 8px;
+            background: #e0e0e0;
+            border-radius: 4px;
+            overflow: hidden;
+            margin-top: 10px;
+            display: none;
+        }
+
+        .progress-bar.show {
+            display: block;
+        }
+
+        .progress-bar-fill {
+            height: 100%;
+            background: #28a745;
+            transition: width 0.3s;
         }
     </style>
 </head>
 <body>
     <div class="container">
-        <h1>📄 PDF操作ツール</h1>
+        <h1>📄 PDF操作ツール Pro</h1>
 
         <div class="main-content">
             <!-- PDF結合セクション -->
             <div class="card">
                 <h2>📎 PDFを結合</h2>
-                <div class="file-input-wrapper">
-                    <label for="mergeFiles" class="file-input-label">
-                        📁 PDFファイルを選択 (複数可)
-                    </label>
+                <div class="drop-zone" id="mergeDropZone">
+                    <div class="drop-zone-text">📁 ここにPDFをドラッグ&ドロップ</div>
+                    <div class="drop-zone-hint">またはクリックしてファイルを選択</div>
                     <input type="file" id="mergeFiles" accept=".pdf" multiple>
                 </div>
                 <div class="file-list" id="mergeFileList">
                     <p class="info-text">ファイルが選択されていません</p>
                 </div>
-                <button class="action-btn" id="mergeBtn" disabled onclick="mergePDFs()">
+                <button class="action-btn" id="mergeBtn" disabled>
                     PDFを結合してダウンロード
                 </button>
+                <div class="progress-bar" id="mergeProgress">
+                    <div class="progress-bar-fill" id="mergeProgressFill"></div>
+                </div>
                 <div class="status-message" id="mergeStatus"></div>
             </div>
 
             <!-- PDF分割セクション -->
             <div class="card">
                 <h2>✂️ PDFを分割</h2>
-                <div class="file-input-wrapper">
-                    <label for="splitFile" class="file-input-label">
-                        📁 PDFファイルを選択
-                    </label>
+                <div class="drop-zone" id="splitDropZone">
+                    <div class="drop-zone-text">📁 ここにPDFをドラッグ&ドロップ</div>
+                    <div class="drop-zone-hint">またはクリックしてファイルを選択</div>
                     <input type="file" id="splitFile" accept=".pdf">
                 </div>
                 <div class="file-list" id="splitFileList">
                     <p class="info-text">ファイルが選択されていません</p>
                 </div>
                 <div class="input-group">
-                    <label>開始ページ</label>
-                    <input type="number" id="startPage" min="1" value="1" placeholder="例: 1">
+                    <label>分割方法</label>
+                    <select id="splitMode">
+                        <option value="range">ページ範囲を指定</option>
+                        <option value="all">全ページを個別に分割</option>
+                    </select>
                 </div>
-                <div class="input-group">
-                    <label>終了ページ</label>
-                    <input type="number" id="endPage" min="1" value="1" placeholder="例: 5">
-                    <div class="page-range-help">
-                        指定したページ範囲を抽出して新しいPDFを作成します
+                <div id="rangeInputs">
+                    <div class="input-group">
+                        <label>開始ページ</label>
+                        <input type="number" id="startPage" min="1" value="1">
+                    </div>
+                    <div class="input-group">
+                        <label>終了ページ</label>
+                        <input type="number" id="endPage" min="1" value="1">
                     </div>
                 </div>
-                <button class="action-btn" id="splitBtn" disabled onclick="splitPDF()">
+                <button class="action-btn" id="splitBtn" disabled>
                     PDFを分割してダウンロード
                 </button>
+                <div class="progress-bar" id="splitProgress">
+                    <div class="progress-bar-fill" id="splitProgressFill"></div>
+                </div>
                 <div class="status-message" id="splitStatus"></div>
+            </div>
+
+            <!-- PDF回転セクション -->
+            <div class="card">
+                <h2>🔄 PDFを回転</h2>
+                <div class="drop-zone" id="rotateDropZone">
+                    <div class="drop-zone-text">📁 ここにPDFをドラッグ&ドロップ</div>
+                    <div class="drop-zone-hint">またはクリックしてファイルを選択</div>
+                    <input type="file" id="rotateFile" accept=".pdf">
+                </div>
+                <div class="file-list" id="rotateFileList">
+                    <p class="info-text">ファイルが選択されていません</p>
+                </div>
+                <div class="input-group">
+                    <label>回転角度</label>
+                    <select id="rotateAngle">
+                        <option value="90">90度 (右回転)</option>
+                        <option value="180">180度</option>
+                        <option value="270">270度 (左回転)</option>
+                    </select>
+                </div>
+                <div class="input-group">
+                    <label>適用範囲</label>
+                    <select id="rotateScope">
+                        <option value="all">全ページ</option>
+                        <option value="range">ページ範囲を指定</option>
+                    </select>
+                </div>
+                <div id="rotateRangeInputs" style="display: none;">
+                    <div class="input-group">
+                        <label>開始ページ</label>
+                        <input type="number" id="rotateStartPage" min="1" value="1">
+                    </div>
+                    <div class="input-group">
+                        <label>終了ページ</label>
+                        <input type="number" id="rotateEndPage" min="1" value="1">
+                    </div>
+                </div>
+                <button class="action-btn" id="rotateBtn" disabled>
+                    PDFを回転してダウンロード
+                </button>
+                <div class="status-message" id="rotateStatus"></div>
+            </div>
+
+            <!-- PDFプレビューセクション -->
+            <div class="card full-width">
+                <h2>👁️ PDFプレビュー</h2>
+                <div class="drop-zone" id="previewDropZone">
+                    <div class="drop-zone-text">📁 ここにPDFをドラッグ&ドロップ</div>
+                    <div class="drop-zone-hint">またはクリックしてファイルを選択</div>
+                    <input type="file" id="previewFile" accept=".pdf">
+                </div>
+                <div class="preview-container" id="previewContainer">
+                    <div class="input-group">
+                        <label>ページ</label>
+                        <input type="number" id="previewPage" min="1" value="1">
+                        <div class="help-text">総ページ数: <span id="totalPages">0</span></div>
+                    </div>
+                    <canvas id="previewCanvas" class="preview-canvas"></canvas>
+                    <div class="button-group">
+                        <button class="action-btn secondary-btn" onclick="previousPage()">◀ 前のページ</button>
+                        <button class="action-btn secondary-btn" onclick="nextPage()">次のページ ▶</button>
+                    </div>
+                </div>
+                <div class="status-message" id="previewStatus"></div>
             </div>
         </div>
     </div>
 
     <script>
-        const { PDFDocument } = PDFLib;
+        // PDF.js設定
+        pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+
+        const { PDFDocument, degrees } = PDFLib;
 
         let mergeFiles = [];
         let splitFile = null;
+        let rotateFile = null;
+        let previewPdfDoc = null;
+        let currentPage = 1;
 
-        // 結合用ファイル選択
+        // ファイルサイズをフォーマット
+        function formatFileSize(bytes) {
+            if (bytes < 1024) return bytes + ' B';
+            if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(2) + ' KB';
+            return (bytes / (1024 * 1024)).toFixed(2) + ' MB';
+        }
+
+        // ドラッグ&ドロップの設定
+        function setupDropZone(dropZoneId, inputId, callback) {
+            const dropZone = document.getElementById(dropZoneId);
+            const input = document.getElementById(inputId);
+
+            dropZone.addEventListener('click', () => input.click());
+
+            dropZone.addEventListener('dragover', (e) => {
+                e.preventDefault();
+                dropZone.classList.add('drag-over');
+            });
+
+            dropZone.addEventListener('dragleave', () => {
+                dropZone.classList.remove('drag-over');
+            });
+
+            dropZone.addEventListener('drop', (e) => {
+                e.preventDefault();
+                dropZone.classList.remove('drag-over');
+                const files = e.dataTransfer.files;
+                if (files.length > 0) {
+                    // FileListをinputに設定
+                    input.files = files;
+                    input.dispatchEvent(new Event('change'));
+                }
+            });
+        }
+
+        // 結合用の設定
+        setupDropZone('mergeDropZone', 'mergeFiles');
         document.getElementById('mergeFiles').addEventListener('change', function(e) {
             mergeFiles = Array.from(e.target.files);
             updateMergeFileList();
-            document.getElementById('mergeBtn').disabled = mergeFiles.length < 2;
+            document.getElementById('mergeBtn').disabled = mergeFiles.length === 0;
         });
 
-        // 分割用ファイル選択
+        // 分割用の設定
+        setupDropZone('splitDropZone', 'splitFile');
         document.getElementById('splitFile').addEventListener('change', function(e) {
             splitFile = e.target.files[0];
             updateSplitFileList();
             document.getElementById('splitBtn').disabled = !splitFile;
+            if (splitFile) loadPDFPageCount(splitFile);
+        });
 
-            if (splitFile) {
-                loadPDFPageCount(splitFile);
+        // 回転用の設定
+        setupDropZone('rotateDropZone', 'rotateFile');
+        document.getElementById('rotateFile').addEventListener('change', function(e) {
+            rotateFile = e.target.files[0];
+            updateRotateFileList();
+            document.getElementById('rotateBtn').disabled = !rotateFile;
+            if (rotateFile) loadRotatePDFPageCount(rotateFile);
+        });
+
+        // プレビュー用の設定
+        setupDropZone('previewDropZone', 'previewFile');
+        document.getElementById('previewFile').addEventListener('change', function(e) {
+            if (e.target.files[0]) {
+                loadPreview(e.target.files[0]);
             }
+        });
+
+        // 分割モード切り替え
+        document.getElementById('splitMode').addEventListener('change', function(e) {
+            const rangeInputs = document.getElementById('rangeInputs');
+            rangeInputs.style.display = e.target.value === 'range' ? 'block' : 'none';
+        });
+
+        // 回転範囲切り替え
+        document.getElementById('rotateScope').addEventListener('change', function(e) {
+            const rangeInputs = document.getElementById('rotateRangeInputs');
+            rangeInputs.style.display = e.target.value === 'range' ? 'block' : 'none';
+        });
+
+        // プレビューページ変更
+        document.getElementById('previewPage').addEventListener('change', function(e) {
+            currentPage = parseInt(e.target.value);
+            renderPreviewPage();
         });
 
         function updateMergeFileList() {
@@ -288,8 +532,15 @@
 
             listEl.innerHTML = mergeFiles.map((file, index) => `
                 <div class="file-item">
-                    <span>${index + 1}. ${file.name}</span>
-                    <button onclick="removeMergeFile(${index})">削除</button>
+                    <div class="file-info">
+                        <div class="file-name">${index + 1}. ${file.name}</div>
+                        <div class="file-size">${formatFileSize(file.size)}</div>
+                    </div>
+                    <div class="file-actions">
+                        ${index > 0 ? `<button class="move-btn" onclick="moveMergeFile(${index}, -1)">↑</button>` : ''}
+                        ${index < mergeFiles.length - 1 ? `<button class="move-btn" onclick="moveMergeFile(${index}, 1)">↓</button>` : ''}
+                        <button onclick="removeMergeFile(${index})">削除</button>
+                    </div>
                 </div>
             `).join('');
         }
@@ -303,7 +554,27 @@
 
             listEl.innerHTML = `
                 <div class="file-item">
-                    <span>${splitFile.name}</span>
+                    <div class="file-info">
+                        <div class="file-name">${splitFile.name}</div>
+                        <div class="file-size">${formatFileSize(splitFile.size)}</div>
+                    </div>
+                </div>
+            `;
+        }
+
+        function updateRotateFileList() {
+            const listEl = document.getElementById('rotateFileList');
+            if (!rotateFile) {
+                listEl.innerHTML = '<p class="info-text">ファイルが選択されていません</p>';
+                return;
+            }
+
+            listEl.innerHTML = `
+                <div class="file-item">
+                    <div class="file-info">
+                        <div class="file-name">${rotateFile.name}</div>
+                        <div class="file-size">${formatFileSize(rotateFile.size)}</div>
+                    </div>
                 </div>
             `;
         }
@@ -311,7 +582,15 @@
         function removeMergeFile(index) {
             mergeFiles.splice(index, 1);
             updateMergeFileList();
-            document.getElementById('mergeBtn').disabled = mergeFiles.length < 2;
+            document.getElementById('mergeBtn').disabled = mergeFiles.length === 0;
+        }
+
+        function moveMergeFile(index, direction) {
+            const newIndex = index + direction;
+            if (newIndex >= 0 && newIndex < mergeFiles.length) {
+                [mergeFiles[index], mergeFiles[newIndex]] = [mergeFiles[newIndex], mergeFiles[index]];
+                updateMergeFileList();
+            }
         }
 
         async function loadPDFPageCount(file) {
@@ -323,88 +602,243 @@
                 document.getElementById('endPage').value = pageCount;
                 document.getElementById('startPage').max = pageCount;
             } catch (error) {
-                showStatus('splitStatus', 'PDFの読み込みに失敗しました', 'error');
+                showStatus('splitStatus', 'PDFの読み込みに失敗しました: ' + error.message, 'error');
             }
         }
 
-        async function mergePDFs() {
-            if (mergeFiles.length < 2) {
-                showStatus('mergeStatus', '少なくとも2つのPDFファイルを選択してください', 'error');
+        async function loadRotatePDFPageCount(file) {
+            try {
+                const arrayBuffer = await file.arrayBuffer();
+                const pdfDoc = await PDFDocument.load(arrayBuffer);
+                const pageCount = pdfDoc.getPageCount();
+                document.getElementById('rotateEndPage').max = pageCount;
+                document.getElementById('rotateEndPage').value = pageCount;
+                document.getElementById('rotateStartPage').max = pageCount;
+            } catch (error) {
+                showStatus('rotateStatus', 'PDFの読み込みに失敗しました: ' + error.message, 'error');
+            }
+        }
+
+        // 結合処理
+        document.getElementById('mergeBtn').addEventListener('click', async function() {
+            if (mergeFiles.length === 0) {
+                showStatus('mergeStatus', 'PDFファイルを選択してください', 'error');
                 return;
             }
 
             try {
                 showStatus('mergeStatus', '結合中...', 'success');
                 document.getElementById('mergeBtn').disabled = true;
+                showProgress('mergeProgress', 'mergeProgressFill', 0);
 
                 const mergedPdf = await PDFDocument.create();
 
-                for (const file of mergeFiles) {
-                    const arrayBuffer = await file.arrayBuffer();
-                    const pdf = await PDFDocument.load(arrayBuffer);
-                    const copiedPages = await mergedPdf.copyPages(pdf, pdf.getPageIndices());
-                    copiedPages.forEach((page) => {
-                        mergedPdf.addPage(page);
-                    });
+                for (let i = 0; i < mergeFiles.length; i++) {
+                    const file = mergeFiles[i];
+                    try {
+                        const arrayBuffer = await file.arrayBuffer();
+                        const pdf = await PDFDocument.load(arrayBuffer);
+                        const copiedPages = await mergedPdf.copyPages(pdf, pdf.getPageIndices());
+                        copiedPages.forEach((page) => {
+                            mergedPdf.addPage(page);
+                        });
+
+                        // 進捗更新
+                        const progress = ((i + 1) / mergeFiles.length) * 100;
+                        showProgress('mergeProgress', 'mergeProgressFill', progress);
+                    } catch (error) {
+                        throw new Error(`ファイル "${file.name}" の処理中にエラー: ${error.message}`);
+                    }
                 }
 
                 const pdfBytes = await mergedPdf.save();
                 downloadPDF(pdfBytes, 'merged.pdf');
 
                 showStatus('mergeStatus', `${mergeFiles.length}個のPDFを正常に結合しました`, 'success');
-                document.getElementById('mergeBtn').disabled = false;
+                hideProgress('mergeProgress');
             } catch (error) {
                 showStatus('mergeStatus', 'エラー: ' + error.message, 'error');
+                hideProgress('mergeProgress');
+            } finally {
                 document.getElementById('mergeBtn').disabled = false;
             }
-        }
+        });
 
-        async function splitPDF() {
+        // 分割処理
+        document.getElementById('splitBtn').addEventListener('click', async function() {
             if (!splitFile) {
                 showStatus('splitStatus', 'PDFファイルを選択してください', 'error');
                 return;
             }
 
-            const startPage = parseInt(document.getElementById('startPage').value);
-            const endPage = parseInt(document.getElementById('endPage').value);
-
-            if (startPage > endPage) {
-                showStatus('splitStatus', '開始ページは終了ページより小さくしてください', 'error');
-                return;
-            }
+            const splitMode = document.getElementById('splitMode').value;
 
             try {
                 showStatus('splitStatus', '分割中...', 'success');
                 document.getElementById('splitBtn').disabled = true;
+                showProgress('splitProgress', 'splitProgressFill', 0);
 
                 const arrayBuffer = await splitFile.arrayBuffer();
                 const pdfDoc = await PDFDocument.load(arrayBuffer);
                 const totalPages = pdfDoc.getPageCount();
 
-                if (endPage > totalPages) {
-                    showStatus('splitStatus', `終了ページがPDFのページ数(${totalPages})を超えています`, 'error');
-                    document.getElementById('splitBtn').disabled = false;
-                    return;
+                if (splitMode === 'all') {
+                    // 全ページを個別に分割
+                    for (let i = 0; i < totalPages; i++) {
+                        const newPdf = await PDFDocument.create();
+                        const [copiedPage] = await newPdf.copyPages(pdfDoc, [i]);
+                        newPdf.addPage(copiedPage);
+
+                        const pdfBytes = await newPdf.save();
+                        downloadPDF(pdfBytes, `page_${i + 1}.pdf`);
+
+                        const progress = ((i + 1) / totalPages) * 100;
+                        showProgress('splitProgress', 'splitProgressFill', progress);
+                    }
+                    showStatus('splitStatus', `${totalPages}ページを個別のPDFに分割しました`, 'success');
+                } else {
+                    // ページ範囲で分割
+                    const startPage = parseInt(document.getElementById('startPage').value);
+                    const endPage = parseInt(document.getElementById('endPage').value);
+
+                    if (startPage > endPage) {
+                        throw new Error('開始ページは終了ページより小さくしてください');
+                    }
+
+                    if (endPage > totalPages) {
+                        throw new Error(`終了ページがPDFのページ数(${totalPages})を超えています`);
+                    }
+
+                    const newPdf = await PDFDocument.create();
+                    const pageIndices = Array.from({length: endPage - startPage + 1}, (_, i) => startPage - 1 + i);
+                    const pages = await newPdf.copyPages(pdfDoc, pageIndices);
+
+                    pages.forEach((page) => {
+                        newPdf.addPage(page);
+                    });
+
+                    const pdfBytes = await newPdf.save();
+                    downloadPDF(pdfBytes, `split_pages_${startPage}-${endPage}.pdf`);
+
+                    showStatus('splitStatus', `ページ ${startPage} から ${endPage} を抽出しました`, 'success');
                 }
 
-                const newPdf = await PDFDocument.create();
-                const pages = await newPdf.copyPages(
-                    pdfDoc,
-                    Array.from({length: endPage - startPage + 1}, (_, i) => startPage - 1 + i)
-                );
-
-                pages.forEach((page) => {
-                    newPdf.addPage(page);
-                });
-
-                const pdfBytes = await newPdf.save();
-                downloadPDF(pdfBytes, `split_pages_${startPage}-${endPage}.pdf`);
-
-                showStatus('splitStatus', `ページ ${startPage} から ${endPage} を抽出しました`, 'success');
-                document.getElementById('splitBtn').disabled = false;
+                hideProgress('splitProgress');
             } catch (error) {
                 showStatus('splitStatus', 'エラー: ' + error.message, 'error');
+                hideProgress('splitProgress');
+            } finally {
                 document.getElementById('splitBtn').disabled = false;
+            }
+        });
+
+        // 回転処理
+        document.getElementById('rotateBtn').addEventListener('click', async function() {
+            if (!rotateFile) {
+                showStatus('rotateStatus', 'PDFファイルを選択してください', 'error');
+                return;
+            }
+
+            try {
+                showStatus('rotateStatus', '回転中...', 'success');
+                document.getElementById('rotateBtn').disabled = true;
+
+                const arrayBuffer = await rotateFile.arrayBuffer();
+                const pdfDoc = await PDFDocument.load(arrayBuffer);
+                const totalPages = pdfDoc.getPageCount();
+
+                const angle = parseInt(document.getElementById('rotateAngle').value);
+                const scope = document.getElementById('rotateScope').value;
+
+                let startPage = 1;
+                let endPage = totalPages;
+
+                if (scope === 'range') {
+                    startPage = parseInt(document.getElementById('rotateStartPage').value);
+                    endPage = parseInt(document.getElementById('rotateEndPage').value);
+
+                    if (startPage > endPage) {
+                        throw new Error('開始ページは終了ページより小さくしてください');
+                    }
+
+                    if (endPage > totalPages) {
+                        throw new Error(`終了ページがPDFのページ数(${totalPages})を超えています`);
+                    }
+                }
+
+                const pages = pdfDoc.getPages();
+                for (let i = startPage - 1; i < endPage; i++) {
+                    pages[i].setRotation(degrees(angle));
+                }
+
+                const pdfBytes = await pdfDoc.save();
+                downloadPDF(pdfBytes, `rotated_${angle}deg.pdf`);
+
+                showStatus('rotateStatus', `PDFを${angle}度回転しました`, 'success');
+            } catch (error) {
+                showStatus('rotateStatus', 'エラー: ' + error.message, 'error');
+            } finally {
+                document.getElementById('rotateBtn').disabled = false;
+            }
+        });
+
+        // プレビュー読み込み
+        async function loadPreview(file) {
+            try {
+                const arrayBuffer = await file.arrayBuffer();
+                const loadingTask = pdfjsLib.getDocument({data: arrayBuffer});
+                previewPdfDoc = await loadingTask.promise;
+
+                const totalPages = previewPdfDoc.numPages;
+                document.getElementById('totalPages').textContent = totalPages;
+                document.getElementById('previewPage').max = totalPages;
+                document.getElementById('previewPage').value = 1;
+                currentPage = 1;
+
+                document.getElementById('previewContainer').classList.add('show');
+                renderPreviewPage();
+                showStatus('previewStatus', `PDF読み込み完了 (全${totalPages}ページ)`, 'success');
+            } catch (error) {
+                showStatus('previewStatus', 'エラー: ' + error.message, 'error');
+            }
+        }
+
+        async function renderPreviewPage() {
+            if (!previewPdfDoc) return;
+
+            try {
+                const page = await previewPdfDoc.getPage(currentPage);
+                const canvas = document.getElementById('previewCanvas');
+                const context = canvas.getContext('2d');
+
+                const viewport = page.getViewport({scale: 1.5});
+                canvas.height = viewport.height;
+                canvas.width = viewport.width;
+
+                const renderContext = {
+                    canvasContext: context,
+                    viewport: viewport
+                };
+
+                await page.render(renderContext).promise;
+            } catch (error) {
+                showStatus('previewStatus', 'ページ表示エラー: ' + error.message, 'error');
+            }
+        }
+
+        function previousPage() {
+            if (currentPage > 1) {
+                currentPage--;
+                document.getElementById('previewPage').value = currentPage;
+                renderPreviewPage();
+            }
+        }
+
+        function nextPage() {
+            if (previewPdfDoc && currentPage < previewPdfDoc.numPages) {
+                currentPage++;
+                document.getElementById('previewPage').value = currentPage;
+                renderPreviewPage();
             }
         }
 
@@ -428,6 +862,18 @@
             setTimeout(() => {
                 statusEl.classList.remove('show');
             }, 5000);
+        }
+
+        function showProgress(containerId, fillId, percent) {
+            const container = document.getElementById(containerId);
+            const fill = document.getElementById(fillId);
+            container.classList.add('show');
+            fill.style.width = percent + '%';
+        }
+
+        function hideProgress(containerId) {
+            const container = document.getElementById(containerId);
+            container.classList.remove('show');
         }
     </script>
 </body>
